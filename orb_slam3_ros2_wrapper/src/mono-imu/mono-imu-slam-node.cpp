@@ -34,6 +34,9 @@ namespace ORB_SLAM3_Wrapper
             rclcpp::SensorDataQoS(),
             std::bind(&MonoImuSlamNode::ImageCallback, this, std::placeholders::_1));
 
+        // Tracked map points per frame (camera frame, stamped like the image)
+        trackedPointsPub_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("tracked_points", rclcpp::SensorDataQoS());
+
         // IMU subscriber in an independent callback group.
         imuCallbackGroup_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
         rclcpp::SubscriptionOptions imuSubOptions;
@@ -147,8 +150,44 @@ namespace ORB_SLAM3_Wrapper
         if (interface()->processTrackedPose(Tcw))
         {
             this->onTracked(msgImg->header);
+            publishTrackedPoints(Tcw, msgImg->header);
         }
     }
+
+    void MonoImuSlamNode::publishTrackedPoints(const Sophus::SE3f &Tcw, const std_msgs::msg::Header &header)
+    {
+        // Nobody listening -> skip
+        if (trackedPointsPub_->get_subscription_count() == 0)
+            return;
+        
+        // Before second inertial bundle adjustment of current map -> skip
+        ORB_SLAM3::Map *map = interface()->slam()->GetAtlas()->GetCurrentMap();
+        if (map == nullptr || !map->GetIniertialBA2())
+            return;
+
+        // Matched map points
+        std::vector<ORB_SLAM3::MapPoint *> trackedPoints = interface()->slam()->GetTrackedMapPoints();
+
+        std::vector<Eigen::Vector3f> pointsInCamera;
+        pointsInCamera.reserve(trackedPoints.size());
+        for (ORB_SLAM3::MapPoint *mp : trackedPoints)
+        {
+            if (mp == nullptr || mp->isBad())
+                continue;
+            Eigen::Vector3f pCam = Tcw * mp->GetWorldPos();
+            if (pCam.z() <= 0.0f)
+                continue;
+            pointsInCamera.push_back(pCam);
+        }
+
+        if (pointsInCamera.empty())
+            return;
+        
+        sensor_msgs::msg::PointCloud2 cloud = MapPointsToPCL(pointsInCamera);
+        cloud.header = header;
+        trackedPointsPub_->publish(cloud);
+    }
+
 } // namespace ORB_SLAM3_Wrapper
 
 

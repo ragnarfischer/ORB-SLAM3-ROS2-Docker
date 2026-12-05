@@ -29,6 +29,7 @@ namespace ORB_SLAM3_Wrapper
     private:
         void ImuCallback(const sensor_msgs::msg::Imu::SharedPtr msgImu);
         void ImageCallback(const sensor_msgs::msg::Image::SharedPtr msgImg);
+        void publishTrackedPoints(const Sophus::SE3f &Tcw, const std_msgs::msg::Header &header);
 
         // Image subscription
         rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr imageSub_;
@@ -36,6 +37,9 @@ namespace ORB_SLAM3_Wrapper
         // Dedicated callback group for IMU subscription (allows independent scheduling vs image callback).
         rclcpp::CallbackGroup::SharedPtr imuCallbackGroup_;
         rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imuSub_;
+
+        // Map points tracked in the current frame, in camera coordinates (for depth scale alignment)
+        rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr trackedPointsPub_;
 
         std::mutex imuMutex_;
         std::queue<sensor_msgs::msg::Imu::SharedPtr> imuBuf_;
