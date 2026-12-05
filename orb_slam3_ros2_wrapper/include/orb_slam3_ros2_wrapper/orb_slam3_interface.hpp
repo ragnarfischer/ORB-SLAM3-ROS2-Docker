@@ -29,7 +29,7 @@
 #include <slam_msgs/msg/map_data.hpp>
 #include <slam_msgs/msg/map_graph.hpp>
 
-#include <cv_bridge/cv_bridge.h>
+#include <cv_bridge/cv_bridge.hpp>
 
 
 #include "sophus/se3.hpp"
@@ -105,9 +105,26 @@ namespace ORB_SLAM3_Wrapper
 
         ORB_SLAM3::System::eSensor sensor() const { return sensor_; }
 
+        bool isInertial() const
+        {
+            return sensor_ == ORB_SLAM3::System::IMU_MONOCULAR ||
+                   sensor_ == ORB_SLAM3::System::IMU_STEREO ||
+                   sensor_ == ORB_SLAM3::System::IMU_RGBD;
+        }
+
         bool processTrackedPose(const Sophus::SE3f& Tcw);
 
         void resetLocalMapping();
+
+        // Shuts ORB-SLAM3 down and saves the final optimized trajectory (EuRoC format, like the ORB-SLAM3 examples).
+        void saveTrajectory(const std::string &filename)
+        {
+            if (!mSLAM_->isShutDown())
+            {
+                mSLAM_->Shutdown();
+            }
+            mSLAM_->SaveTrajectoryEuRoC(filename);
+        }
 
         void saveAtlas()
         {
@@ -138,6 +155,11 @@ namespace ORB_SLAM3_Wrapper
         Eigen::Affine3f latestTrackedPose_; // from map_ros to base_footprint
         Eigen::Affine3f latestTrackedPoseORB_camera_; // from map_orb to camera_link
         Eigen::Affine3f robotBase_to_cameraLink_;
+        Eigen::Affine3f cameraToBody_ = Eigen::Affine3f::Identity(); // camera_link -> IMU (only used for inertial sensors)
+        bool cameraToBodySet_ = false;
+        // origin KF pose at the last processed frame, used to detect map transformations
+        ORB_SLAM3::Map *lastOriginMap_ = nullptr;
+        Sophus::SE3f lastOriginPose_;
         bool hasTracked_ = false;
         geometry_msgs::msg::Pose initialRobotPose_;
         std::string globalFrame_;

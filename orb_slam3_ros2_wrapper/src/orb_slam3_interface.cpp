@@ -103,8 +103,8 @@ namespace ORB_SLAM3_Wrapper
             if (c == 0)
             {
                 auto poseWithoutOffset = se3ToAffine(mapsList[c]->GetOriginKF()->GetPose());
-                // transform from map_orb -> camera
-                mapReferencePoses_[mapsList[c]] = poseWithoutOffset;
+                // transform from map_orb -> origin KF (identity for visual-only maps, but not for inertial maps)
+                mapReferencePoses_[mapsList[c]] = poseWithoutOffset.inverse();
             }
             else
             {
@@ -129,7 +129,8 @@ namespace ORB_SLAM3_Wrapper
                 }
                 auto parentMapORBPose = allKFs_[parentMapID]->GetPose();
                 // transform from map_orb -> camera
-                mapReferencePoses_[mapsList[c]] = transformPoseWithReference<Eigen::Affine3f>(mapReferencePoses_[allKFs_[parentMapID]->GetMap()], parentMapORBPose);
+                mapReferencePoses_[mapsList[c]] = transformPoseWithReference<Eigen::Affine3f>(mapReferencePoses_[allKFs_[parentMapID]->GetMap()], parentMapORBPose) *
+                                                  se3ToAffine(mapsList[c]->GetOriginKF()->GetPose()).inverse();
             }
         }
         // used for reset map service. To contonue tracking where it was left off. 
@@ -351,8 +352,20 @@ namespace ORB_SLAM3_Wrapper
         mapReferencesMutex_.lock();
         latestTrackedPoseORB_camera_ = transformPoseWithReference<Eigen::Affine3f>(
             mapReferencePoses_[orbAtlas_->GetCurrentMap()], s);
-        latestTrackedPose_ = robotBase_to_cameraLink_ * latestTrackedPoseORB_camera_ * robotBase_to_cameraLink_.inverse();
         mapReferencesMutex_.unlock();
+        // For inertial sensors publish the pose of the IMU (body) instead of the camera, like ORB-SLAM3 does.
+        // The camera -> IMU calibration is constant, so it is read once from a keyframe.
+        if (isInertial() && !cameraToBodySet_)
+        {
+            auto originKF = orbAtlas_->GetCurrentMap()->GetOriginKF();
+            if (originKF && originKF->mImuCalib.mbIsSet)
+            {
+                // se3ToAffine inverts its input, so passing Tbc yields camera -> body
+                cameraToBody_ = se3ToAffine(originKF->mImuCalib.mTbc);
+                cameraToBodySet_ = true;
+            }
+        }
+        latestTrackedPose_ = robotBase_to_cameraLink_ * latestTrackedPoseORB_camera_ * cameraToBody_ * robotBase_to_cameraLink_.inverse();
     }
 
     void ORBSLAM3Interface::resetLocalMapping()
@@ -477,8 +490,28 @@ namespace ORB_SLAM3_Wrapper
             std::cout << "Waiting for merge to finish." << endl;
             return false;
         }
+        if (isInertial() && !orbAtlas_->GetCurrentMap()->GetIniertialBA2())
+        {
+            // do not publish any values before the IMU initialization is complete. Scale and gravity direction are not final yet.
+            return false;
+        }
         if (currentTrackingState == 2)
         {
+            // ORB-SLAM3 may transform the whole map (IMU init, scale refinement, loop closure, ...) between tracking
+            // this frame and computing the reference poses below. Tcw would then still be in the old frame while the
+            // reference already is in the new one. Such a change moves the origin KF, so skip the frame if it moved.
+            ORB_SLAM3::Map *pMap = orbAtlas_->GetCurrentMap();
+            std::unique_lock<std::mutex> mapUpdateLock(pMap->mMutexMapUpdate);
+            const Sophus::SE3f originPose = pMap->GetOriginKF()->GetPose();
+            const bool originMoved = pMap != lastOriginMap_ ||
+                                     (originPose.translation() - lastOriginPose_.translation()).norm() > 1e-6f ||
+                                     (originPose.so3().inverse() * lastOriginPose_.so3()).log().norm() > 1e-6f;
+            lastOriginMap_ = pMap;
+            lastOriginPose_ = originPose;
+            if (originMoved)
+            {
+                return false;
+            }
             // time_profiler_->startEvent("RefPosesCalc");
             calculateReferencePoses();
             // time_profiler_->endEvent("RefPosesCalc");

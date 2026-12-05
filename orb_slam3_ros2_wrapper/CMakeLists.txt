@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.5)
-project(orb_slam3_ros2_wrapper LANGUAGES CXX)
+project(orb_slam3_ros2_wrapper LANGUAGES C CXX)
 
 IF(NOT CMAKE_BUILD_TYPE)
   SET(CMAKE_BUILD_TYPE Release)
@@ -13,7 +13,7 @@ MESSAGE("Build type: " ${CMAKE_BUILD_TYPE})
 # set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -march=native")
 
 # You should set the PYTHONPATH to your own python site-packages path
-set(ENV{PYTHONPATH} "/opt/ros/humble/lib/python3.10/site-packages/")
+# set(ENV{PYTHONPATH} "/opt/ros/humble/lib/python3.10/site-packages/")
 
 set(CMAKE_MODULE_PATH ${CMAKE_MODULE_PATH} ${CMAKE_CURRENT_SOURCE_DIR}/CMakeModules)
 
@@ -33,7 +33,6 @@ find_package(sensor_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(message_filters REQUIRED)
 find_package(Pangolin REQUIRED)
-find_package(Sophus REQUIRED)
 find_package(ORB_SLAM3 REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(tf2_eigen REQUIRED)
@@ -44,6 +43,8 @@ find_package(PCL REQUIRED)
 find_package(pcl_ros REQUIRED)
 find_package(pcl_conversions REQUIRED)
 find_package(std_srvs REQUIRED)
+
+set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 
 option(ORB_SLAM3_ROS2_WRAPPER_ENABLE_CUDA "Enable CUDA support if available" OFF)
 
@@ -167,13 +168,18 @@ if(ORB_SLAM3_ROS2_WRAPPER_ENABLE_CUDA)
   target_compile_definitions(stereo_imu PRIVATE ORB_SLAM3_ROS2_WRAPPER_ENABLE_CUDA=1)
 endif()
 
+install(TARGETS orb_slam3_ros2_wrapper_common
+  LIBRARY DESTINATION lib)
 
-install(TARGETS orb_slam3_ros2_wrapper_common rgbd rgbd_imu mono_imu stereo mono stereo_imu
-  DESTINATION lib/${PROJECT_NAME})
+install(TARGETS rgbd rgbd_imu mono_imu stereo mono stereo_imu
+  RUNTIME DESTINATION lib/${PROJECT_NAME})
 
 install(DIRECTORY launch params
 DESTINATION share/${PROJECT_NAME}
 )
+
+install(FILES ${ORB_SLAM3_ROOT_DIR}/Vocabulary/ORBvoc.txt
+  DESTINATION share/${PROJECT_NAME}/vocabulary)
 
 if(BUILD_TESTING)
   find_package(gtest)
