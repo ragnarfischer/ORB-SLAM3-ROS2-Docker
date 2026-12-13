@@ -28,10 +28,22 @@ namespace ORB_SLAM3_Wrapper
         this->declare_parameter("imu_qos_reliable", rclcpp::ParameterValue(false));
         imuMaxWait_ = std::chrono::milliseconds(this->get_parameter("imu_max_wait_ms").as_int());
 
+        // Large images over UDP get lost with best effort (e.g. simulation via ros_gz_bridge), so use reliable there.
+        // Must stay false if the camera driver publishes best effort: a reliable subscriber would not connect.
+        this->declare_parameter("image_qos_reliable", rclcpp::ParameterValue(false));
+        // Buffer for images while tracking is blocked (e.g. during IMU initialization). 30 = 1.5 s at 20 Hz.
+        this->declare_parameter("image_queue_size", rclcpp::ParameterValue(30));
+
         // Image subscriber (frame callback)
+        rclcpp::QoS imageQos(rclcpp::KeepLast(this->get_parameter("image_queue_size").as_int()));
+        if (this->get_parameter("image_qos_reliable").as_bool())
+            imageQos.reliable();
+        else
+            imageQos.best_effort();
+
         imageSub_ = this->create_subscription<sensor_msgs::msg::Image>(
             this->get_parameter("image_topic_name").as_string(),
-            rclcpp::SensorDataQoS(),
+            imageQos,
             std::bind(&MonoImuSlamNode::ImageCallback, this, std::placeholders::_1));
 
         // IMU subscriber in an independent callback group.
@@ -51,8 +63,10 @@ namespace ORB_SLAM3_Wrapper
             std::bind(&MonoImuSlamNode::ImuCallback, this, std::placeholders::_1),
             imuSubOptions);
 
-        RCLCPP_INFO(this->get_logger(), "Mono-IMU node started. Image: %s | IMU: %s | IMU max wait: %ld ms",
+        RCLCPP_INFO(this->get_logger(), "Mono-IMU node started. Image: %s (%s, queue %ld) | IMU: %s | IMU max wait: %ld ms",
                     this->get_parameter("image_topic_name").as_string().c_str(),
+                    this->get_parameter("image_qos_reliable").as_bool() ? "reliable" : "best effort",
+                    this->get_parameter("image_queue_size").as_int(),
                     this->get_parameter("imu_topic_name").as_string().c_str(),
                     static_cast<long>(imuMaxWait_.count()));
     }
