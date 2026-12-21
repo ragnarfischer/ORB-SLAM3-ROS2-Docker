@@ -13,6 +13,7 @@
 
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
+#include <nav_msgs/msg/odometry.hpp>
 
 #include "orb_slam3_ros2_wrapper/slam_node_base.hpp"
 
@@ -37,6 +38,8 @@ namespace ORB_SLAM3_Wrapper
         rclcpp::CallbackGroup::SharedPtr imuCallbackGroup_;
         rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr imuSub_;
 
+        rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odomPub_;
+
         std::mutex imuMutex_;
         std::queue<sensor_msgs::msg::Imu::SharedPtr> imuBuf_;
         std::condition_variable imuCv_;
@@ -49,6 +52,9 @@ namespace ORB_SLAM3_Wrapper
         long numImuWaitTimeouts_ = 0;
         long numImuSamples_ = 0;
         long numImuLate_ = 0;
+
+        int map_epoch_ = 0;
+        long last_map_id_ = -1;
     };
 } // namespace ORB_SLAM3_Wrapper
 

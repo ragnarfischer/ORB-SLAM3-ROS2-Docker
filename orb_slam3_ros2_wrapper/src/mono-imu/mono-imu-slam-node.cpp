@@ -46,6 +46,8 @@ namespace ORB_SLAM3_Wrapper
             imageQos,
             std::bind(&MonoImuSlamNode::ImageCallback, this, std::placeholders::_1));
 
+        odomPub_ = this->create_publisher<nav_msgs::msg::Odometry>("orb_slam3/odom_world", 10);
+
         // IMU subscriber in an independent callback group.
         imuCallbackGroup_ = this->create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive);
         rclcpp::SubscriptionOptions imuSubOptions;
@@ -157,10 +159,34 @@ namespace ORB_SLAM3_Wrapper
         // Track monocular image with IMU measurements.
         auto Tcw = interface()->slam()->TrackMonocular(cvImg->image, tImg, vImuMeas);
 
+        auto map = interface()->slam()->GetAtlas()->GetCurrentMap();
+        const long mapId = static_cast<long>(map->GetId());
+        const bool newMap = (mapId != last_map_id_);
+        const bool bigChange = interface()->slam()->MapChanged();
+        if (newMap || bigChange) map_epoch_++;
+        last_map_id_ = mapId;
+
         // Process and publish on success.
         if (interface()->processTrackedPose(Tcw))
         {
             this->onTracked(msgImg->header);
+
+            const Sophus::SE3f Twc = Tcw.inverse();
+            const Eigen::Vector3f t = Twc.translation();
+            const Eigen::Quaternionf q = Twc.unit_quaternion();
+
+            nav_msgs::msg::Odometry odom;
+            odom.header.stamp = msgImg->header.stamp;
+            odom.header.frame_id = "orb_world_" + std::to_string(map_epoch_);
+            odom.child_frame_id = "orb_camera";
+            odom.pose.pose.position.x = t.x();
+            odom.pose.pose.position.y = t.y();
+            odom.pose.pose.position.z = t.z();
+            odom.pose.pose.orientation.w = q.w();
+            odom.pose.pose.orientation.x = q.x();
+            odom.pose.pose.orientation.y = q.y();
+            odom.pose.pose.orientation.z = q.z();
+            odomPub_->publish(odom);
         }
     }
 } // namespace ORB_SLAM3_Wrapper
